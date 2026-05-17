@@ -1,16 +1,27 @@
 import {
   Image,
+  LayoutAnimation,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  UIManager,
   View,
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { memo, useMemo, useCallback, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 
 import { useTheme } from '../context/ThemeContext';
 import { toggleSavedBuild } from '../redux/savedBuildsSlice';
+
+if (
+  Platform.OS === 'android' &&
+  UIManager.setLayoutAnimationEnabledExperimental
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
 
 const splitTextToArray = value => {
   if (!value) {
@@ -24,7 +35,7 @@ const splitTextToArray = value => {
   return value.split(',').map(item => item.trim());
 };
 
-export default function BuildDetailsScreen({ route, navigation }) {
+function BuildDetailsScreen({ route, navigation }) {
   const { colors, gradientColors } = useTheme();
   const dispatch = useDispatch();
 
@@ -32,16 +43,39 @@ export default function BuildDetailsScreen({ route, navigation }) {
 
   const build = route.params?.build;
 
-  const styles = createStyles(colors);
+  const styles = useMemo(() => createStyles(colors), [colors]);
+
+  const tags = useMemo(() => splitTextToArray(build?.tags), [build?.tags]);
+  const skills = useMemo(() => splitTextToArray(build?.skills), [build?.skills]);
+  const items = useMemo(() => splitTextToArray(build?.items), [build?.items]);
+  const talismans = useMemo(
+    () => splitTextToArray(build?.talismans),
+    [build?.talismans]
+  );
+
+  const isSaved = useMemo(() => {
+    if (!build) {
+      return false;
+    }
+
+    return savedBuilds.some(item => item.id === build.id);
+  }, [savedBuilds, build]);
+
+  const handleGoBack = useCallback(() => {
+    navigation.goBack();
+  }, [navigation]);
+
+  const handleSaveBuild = useCallback(() => {
+    dispatch(toggleSavedBuild(build));
+  }, [dispatch, build]);
+
+  console.log('Render BuildDetailsScreen');
 
   if (!build) {
     return (
       <View style={styles.container}>
         <View style={styles.content}>
-          <Pressable
-            onPress={() => navigation.goBack()}
-            style={styles.iconButton}
-          >
+          <Pressable onPress={handleGoBack} style={styles.iconButton}>
             <Text style={styles.iconText}>‹</Text>
           </Pressable>
 
@@ -54,17 +88,6 @@ export default function BuildDetailsScreen({ route, navigation }) {
     );
   }
 
-  const tags = splitTextToArray(build.tags);
-  const skills = splitTextToArray(build.skills);
-  const items = splitTextToArray(build.items);
-  const talismans = splitTextToArray(build.talismans);
-
-  const isSaved = savedBuilds.some(item => item.id === build.id);
-
-  const handleSaveBuild = () => {
-    dispatch(toggleSavedBuild(build));
-  };
-
   return (
     <ScrollView
       style={styles.container}
@@ -73,7 +96,7 @@ export default function BuildDetailsScreen({ route, navigation }) {
     >
       <View style={styles.header}>
         <Pressable
-          onPress={() => navigation.goBack()}
+          onPress={handleGoBack}
           style={({ pressed }) => [
             styles.iconButton,
             pressed && styles.pressedButton,
@@ -132,7 +155,9 @@ export default function BuildDetailsScreen({ route, navigation }) {
       </View>
 
       <BuildSection title="Skills" items={skills} icon="ϟ" styles={styles} />
+
       <BuildSection title="Items" items={items} icon="†" styles={styles} />
+
       <BuildSection
         title="Mods / Talismans"
         items={talismans}
@@ -177,40 +202,61 @@ export default function BuildDetailsScreen({ route, navigation }) {
   );
 }
 
-function BuildSection({ title, items = [], icon, styles }) {
-  const displayedItems = Array.isArray(items) ? [...items] : [];
+const BuildSection = memo(function BuildSection({ title, items = [], icon, styles }) {
+  const [isOpen, setIsOpen] = useState(true);
 
-  while (displayedItems.length < 4) {
-    displayedItems.push('Empty');
-  }
+  const displayedItems = useMemo(() => {
+    const preparedItems = Array.isArray(items) ? [...items] : [];
+
+    while (preparedItems.length < 4) {
+      preparedItems.push('Empty');
+    }
+
+    return preparedItems.slice(0, 4);
+  }, [items]);
+
+  const handleToggleSection = useCallback(() => {
+    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    setIsOpen(prevValue => !prevValue);
+  }, []);
+
+  console.log('Render BuildSection:', title);
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{title}</Text>
+      <Pressable onPress={handleToggleSection} style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>{title}</Text>
 
-      <View style={styles.grid}>
-        {displayedItems.slice(0, 4).map((item, index) => {
-          const isEmpty = item === 'Empty';
+        <Text style={styles.sectionToggleIcon}>{isOpen ? '−' : '+'}</Text>
+      </Pressable>
 
-          return (
-            <View
-              key={`${item}-${index}`}
-              style={[styles.slotCard, isEmpty && styles.emptySlotCard]}
-            >
-              <Text style={[styles.slotIcon, isEmpty && styles.emptyText]}>
-                {icon}
-              </Text>
+      {isOpen && (
+        <View style={styles.grid}>
+          {displayedItems.map((item, index) => {
+            const isEmpty = item === 'Empty';
 
-              <Text style={[styles.slotText, isEmpty && styles.emptyText]}>
-                {item}
-              </Text>
-            </View>
-          );
-        })}
-      </View>
+            return (
+              <View
+                key={`${item}-${index}`}
+                style={[styles.slotCard, isEmpty && styles.emptySlotCard]}
+              >
+                <Text style={[styles.slotIcon, isEmpty && styles.emptyText]}>
+                  {icon}
+                </Text>
+
+                <Text style={[styles.slotText, isEmpty && styles.emptyText]}>
+                  {item}
+                </Text>
+              </View>
+            );
+          })}
+        </View>
+      )}
     </View>
   );
-}
+});
+
+export default memo(BuildDetailsScreen);
 
 function createStyles(colors) {
   return StyleSheet.create({
@@ -334,11 +380,22 @@ function createStyles(colors) {
     section: {
       marginBottom: 30,
     },
+    sectionHeader: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      marginBottom: 18,
+    },
     sectionTitle: {
       color: colors.text,
       fontSize: 28,
       fontWeight: '600',
-      marginBottom: 18,
+    },
+    sectionToggleIcon: {
+      color: colors.accent,
+      fontSize: 32,
+      fontWeight: '600',
+      lineHeight: 34,
     },
     grid: {
       flexDirection: 'row',
